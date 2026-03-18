@@ -96,12 +96,25 @@ graph_t read_graph(char* name){
     return graph;
 }
 
-void child_work(node_t* node, int num){
+void child_work(node_t* node, int num, int fd_w[MAX_GRAPH_NODES]){
+    set_handler(sig_handler, SIGINT);
     printf("{%d}: { ", num);
     for(int i =0; i<node->neighbours_num;i++){
         printf("%d ",node->neighbours[i]);
     }
     printf("}\n");
+
+    read_fd = node->pipe[0];
+
+    while(!stop_work){
+        char p;
+        if(read(node->pipe[0], &p,1)<0){
+             if(errno == EINTR || errno == EBADF){
+                break;
+            }
+            ERR("read");
+        }
+    }
 }
 
 
@@ -123,7 +136,7 @@ int main(int argc, char* argv[])
         }
     }
 
-    //petla tworzaca proces dla kazdego noda
+    //petla tworzaca proces dla kazdego noda (tworzenie mrowek)
     for(int i =0;i<graph.node_num;i++){
         pid_t pid = fork();
         if(pid==-1){
@@ -132,8 +145,8 @@ int main(int argc, char* argv[])
         else if(pid==0){
             // tablica z deskryptorami (write) do wszystkich nodów (mrówek)
             int fd_w[MAX_GRAPH_NODES];
-            for(int j = 0; i<graph.node_num;i++){
-                if(i==j){
+            for(int j = 0; j<graph.node_num;j++){
+                if(i==j){//mrówka patrzy na swoją własną rurę, wyłącza mikrofon zostawia ucho
                     close(graph.nodes[i].pipe[1]);
                 }
                 else{
@@ -142,7 +155,16 @@ int main(int argc, char* argv[])
                 }
             }
 
-            child_work(&graph.nodes[i],i);//kazde dziekco wykonuje swoja prace
+            child_work(&graph.nodes[i],i,fd_w);//kazde dziekco wykonuje swoja prace
+            for(int j=0;i<graph.node_num;j++){
+                if(i==j){
+                    close(graph.nodes[i].pipe[0]);
+                }
+                else{
+                    close(graph.nodes[j].pipe[1]);
+                }
+            }
+            
             exit(EXIT_SUCCESS);
         }
         
